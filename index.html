@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<title>Snake ARCADE PRO MAX+</title>
+<style>
+body{margin:0;height:100vh;display:flex;justify-content:center;align-items:center;background:radial-gradient(circle at top,#222,#000);color:white;font-family:'Segoe UI',Arial}
+canvas{background:#000;border:4px solid #00ff88;box-shadow:0 0 35px #00ff88}
+.panel{position:absolute;top:10px;text-align:center;font-size:14px}
+.screen{position:absolute;background:rgba(0,0,0,.95);padding:30px;border:2px solid #00ff88;text-align:center;border-radius:10px;animation:fade .4s}
+button{padding:10px 25px;font-size:16px;background:#00ff88;border:none;cursor:pointer;border-radius:6px;margin:5px}
+button:hover{filter:brightness(1.2)}
+select{padding:6px;font-size:14px;border-radius:4px}
+.hidden{display:none}
+@keyframes fade{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:scale(1)}}
+</style>
+</head>
+<body>
+
+<div class="panel">
+<h2>🐍 Snake ARCADE PRO MAX+</h2>
+<p>Puntos: <span id="score">0</span> | Récord: <span id="best">0</span> | Nivel: <span id="level">1</span></p>
+<p>⬅️⬆️➡️⬇️ mover · P pausa · W paredes · S skin</p>
+</div>
+
+<div id="menu" class="screen">
+<h1>Snake ARCADE PRO MAX+</h1>
+<p>Dificultad</p>
+<select id="difficulty">
+<option value="160">Relax</option>
+<option value="130" selected>Normal</option>
+<option value="100">Difícil</option>
+<option value="80">Insano</option>
+</select><br><br>
+<button id="playBtn">JUGAR</button>
+</div>
+
+<div id="gameOver" class="screen hidden">
+<h1>💀 GAME OVER</h1>
+<p>Puntaje: <span id="finalScore"></span></p>
+<p>Nivel alcanzado: <span id="finalLevel"></span></p>
+<p id="medal"></p>
+<button id="retryBtn">Reintentar</button>
+<button id="menuBtn">Menú</button>
+</div>
+
+<div id="exit" style="position:absolute;bottom:20px;right:20px;display:none">
+<button>Menú</button>
+</div>
+
+<canvas id="game" width="440" height="440"></canvas>
+
+<!-- CONTROLES TÁCTILES -->
+<div id="touch" style="position:absolute;bottom:20px;left:20px;display:none;user-select:none">
+  <div style="display:grid;grid-template-columns:60px 60px 60px;grid-template-rows:60px 60px 60px;gap:8px">
+    <div></div>
+    <button data-dir="UP" style="opacity:.8">⬆️</button>
+    <div></div>
+    <button data-dir="LEFT" style="opacity:.8">⬅️</button>
+    <div></div>
+    <button data-dir="RIGHT" style="opacity:.8">➡️</button>
+    <div></div>
+    <button data-dir="DOWN" style="opacity:.8">⬇️</button>
+    <div></div>
+  </div>
+</div>
+
+<audio id="music" loop src="https://cdn.pixabay.com/audio/2022/03/15/audio_78cfa5d2f5.mp3"></audio>
+<audio id="die" src="https://actions.google.com/sounds/v1/cartoon/clang_and_wobble.ogg"></audio>
+
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const scoreSpan=document.getElementById('score'),bestSpan=document.getElementById('best'),levelSpan=document.getElementById('level');
+const menu=document.getElementById('menu'),playBtn=document.getElementById('playBtn');
+const diffSel=document.getElementById('difficulty');
+const exitBox=document.getElementById('exit'),exitBtn=exitBox.querySelector('button');
+const touch=document.getElementById('touch');
+const go=document.getElementById('gameOver'),retryBtn=document.getElementById('retryBtn'),menuBtn=document.getElementById('menuBtn');
+const finalScoreSpan=document.getElementById('finalScore'),finalLevelSpan=document.getElementById('finalLevel'),medalSpan=document.getElementById('medal');
+const music=document.getElementById('music'),dieSound=document.getElementById('die');
+
+const box=20,tiles=canvas.width/box;
+let snake,food,bonus,obstacles,dir,nextDir,score,level,speed,loop;
+let paused=false,walls=false,skin=0;
+
+const skins=[{h:'#00ff88',b:'#66ffbb'},{h:'#00cfff',b:'#66e6ff'},{h:'#ff66cc',b:'#ff99dd'},{h:'#ffee00',b:'#fff599'}];
+let best=Number(localStorage.getItem('snakeBest'))||0;bestSpan.textContent=best;
+
+function rnd(){return{x:Math.floor(Math.random()*tiles)*box,y:Math.floor(Math.random()*tiles)*box}}
+
+playBtn.onclick=()=>{
+  menu.style.display='none';
+  exitBox.style.display='block';
+  touch.style.display='block';
+  music.play();
+  speed=Number(diffSel.value);
+  init();
+}
+exitBtn.onclick=menuBtn.onclick=()=>{
+  stop();
+  menu.style.display='block';
+}
+retryBtn.onclick=()=>{go.classList.add('hidden');exitBox.style.display='block';music.play();init()}
+
+function stop(){
+  clearInterval(loop);
+  music.pause();
+  go.classList.add('hidden');
+  exitBox.style.display='none';
+  touch.style.display='none';
+}
+
+function init(){clearInterval(loop);snake=[{x:11*box,y:11*box}];food=rnd();bonus=null;obstacles=[];dir=nextDir='RIGHT';score=0;level=1;paused=false;updateHUD();loop=setInterval(tick,speed)}
+
+addEventListener('keydown',e=>{
+ if(e.key==='ArrowLeft'&&dir!=='RIGHT')nextDir='LEFT';
+ if(e.key==='ArrowRight'&&dir!=='LEFT')nextDir='RIGHT';
+ if(e.key==='ArrowUp'&&dir!=='DOWN')nextDir='UP';
+ if(e.key==='ArrowDown'&&dir!=='UP')nextDir='DOWN';
+ if(e.key.toLowerCase()==='p')paused=!paused;
+ if(e.key.toLowerCase()==='w')walls=!walls;
+ if(e.key.toLowerCase()==='s')skin=(skin+1)%skins.length;
+});
+
+// PAUSA AUTOMÁTICA DEL SISTEMA (REQUISITO APP STORE / PLAY STORE)
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){
+    paused=true;
+    music.pause();
+  } else {
+    paused=false;
+    music.play();
+  }
+});
+
+// CONTROLES TÁCTILES
+touch.addEventListener('touchstart',e=>{
+  const btn=e.target.closest('button');
+  if(!btn)return;
+  const d=btn.dataset.dir;
+  if(d==='LEFT'&&dir!=='RIGHT')nextDir='LEFT';
+  if(d==='RIGHT'&&dir!=='LEFT')nextDir='RIGHT';
+  if(d==='UP'&&dir!=='DOWN')nextDir='UP';
+  if(d==='DOWN'&&dir!=='UP')nextDir='DOWN';
+  e.preventDefault();
+},{passive:false});
+
+function tick(){
+ if(paused)return;dir=nextDir;ctx.clearRect(0,0,canvas.width,canvas.height);
+ snake.forEach((s,i)=>{ctx.fillStyle=i?skins[skin].b:skins[skin].h;ctx.fillRect(s.x,s.y,box,box);
+ if(i===0){ctx.fillStyle='#000';ctx.fillRect(s.x+5,s.y+6,3,3);ctx.fillRect(s.x+12,s.y+6,3,3);
+ ctx.beginPath();ctx.strokeStyle='#000';ctx.arc(s.x+10,s.y+12,4,0,Math.PI);ctx.stroke();}});
+ ctx.fillStyle='red';ctx.fillRect(food.x,food.y,box,box);
+ let x=snake[0].x,y=snake[0].y;if(dir==='LEFT')x-=box;if(dir==='RIGHT')x+=box;if(dir==='UP')y-=box;if(dir==='DOWN')y+=box;
+ if(walls&&(x<0||y<0||x>=canvas.width||y>=canvas.height))return end();
+ if(!walls){if(x<0)x=canvas.width-box;if(x>=canvas.width)x=0;if(y<0)y=canvas.height-box;if(y>=canvas.height)y=0}
+ let grow=false;if(x===food.x&&y===food.y){score++;food=rnd();grow=true}
+ if(score>=level*5){level++;if(speed>50){speed-=4;resetLoop()}}
+ const head={x,y};if(snake.some(p=>p.x===head.x&&p.y===head.y))return end();
+ snake.unshift(head);if(!grow)snake.pop();updateHUD();
+}
+
+function resetLoop(){clearInterval(loop);loop=setInterval(tick,speed)}
+function updateHUD(){scoreSpan.textContent=score;levelSpan.textContent=level}
+
+function end(){clearInterval(loop);music.pause();dieSound.play();
+ if(score>best){best=score;localStorage.setItem('snakeBest',best);bestSpan.textContent=best}
+ finalScoreSpan.textContent=score;finalLevelSpan.textContent=level;
+ medalSpan.textContent=score<10?'🥉 Bronce':score<30?'🥈 Plata':'🥇 Oro';
+ go.classList.remove('hidden');exitBox.style.display='none';
+}
+</script>
+</body>
+</html>
